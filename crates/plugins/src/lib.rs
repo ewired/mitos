@@ -175,18 +175,24 @@ pub enum DocumentEffect {
     Edit(editor_core::Transaction),
 }
 
+/// A command can request one interaction alongside its other effects.
+/// Only the runtime can turn a private picker specification into a session.
+pub enum Interaction<P> {
+    Prompt(PromptRequest),
+    Picker(P),
+}
+
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
     pub statusline: Option<String>,
     pub refresh_providers: bool,
     pub quicklist: Option<Vec<(std::path::PathBuf, usize)>>,
-    pub prompt: Option<PromptRequest>,
     pub decorations: BTreeMap<u8, Vec<Decoration>>,
     pub status: Option<String>,
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
-    picker: Option<picker::PickerSpec>,
+    interaction: Option<Interaction<picker::PickerSpec>>,
     picker_callbacks: PickerCallbacks,
     preview_mode: Option<PreviewMode>,
 }
@@ -488,17 +494,25 @@ impl Plugins {
             .map(|_| completed.result)
     }
 
-    /// Turn a command's UI request into a session bound to its package.
-    pub fn take_picker(&self, name: &str, output: &mut CommandOutput) -> Option<PickerSession> {
-        let spec = output.picker.take()?;
-        let (package, _) = name.split_once('.')?;
-        Some(PickerSession::new(
-            self.packages.get(package)?.clone(),
-            self.runner.clone(),
-            spec,
-            output.preview_mode.take(),
-            std::mem::take(&mut output.picker_callbacks),
-        ))
+    /// Bind the picker to the same package that opened it.
+    pub fn take_interaction(
+        &self,
+        name: &str,
+        output: &mut CommandOutput,
+    ) -> Option<Interaction<PickerSession>> {
+        Some(match output.interaction.take()? {
+            Interaction::Prompt(request) => Interaction::Prompt(request),
+            Interaction::Picker(spec) => {
+                let (package, _) = name.split_once('.')?;
+                Interaction::Picker(PickerSession::new(
+                    self.packages.get(package)?.clone(),
+                    self.runner.clone(),
+                    spec,
+                    output.preview_mode.take(),
+                    std::mem::take(&mut output.picker_callbacks),
+                ))
+            }
+        })
     }
 
     /// Check whether a callback can run now without reserving any slots.
