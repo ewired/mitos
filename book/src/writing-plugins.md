@@ -30,6 +30,11 @@ Create `plugin.toml` next to `Cargo.toml` with this one line.
 manifest-version = 1
 ```
 
+If your [Mitos release](https://github.com/mitos-editor/mitos/releases)
+includes `plugin.toml.json`, save it next to `plugin.toml`. Add
+`#:schema ./plugin.toml.json` as the first line of `plugin.toml`
+for completions and validation in Taplo.
+
 Run `ms --health --summary` and look for **plugin API**. In `Cargo.toml`,
 keep `[package]` and replace the empty `[dependencies]` section with the
 following. Use the same major and minor version as your editor. For
