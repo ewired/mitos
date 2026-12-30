@@ -124,7 +124,7 @@ fn init(editor: &mut Plugin) {
         "browse",
         |_, args, query| {
             use mitos_plugin::__private::bindings::mitos::plugin::editor;
-            if editor::set_diagnostics(&[]).is_ok() {
+            if editor::set_diagnostics(None, &[]).is_ok() {
                 return Err("picker accepted diagnostics".into());
             }
             let label = if query.text.is_empty() {
@@ -146,6 +146,10 @@ fn init(editor: &mut Plugin) {
                 .open_picker(&picker, "Plugin picker", args.positionals())
         })
         .variadic();
+    let checks = editor.diagnostics("checks");
+    editor.command("clear-checks", "Clear shared findings.", move |ctx, _| {
+        ctx.diagnostics().group(checks).clear()
+    });
     editor
         .on([Event::DocumentOpen, Event::PostSave], check_json)
         .name("check-json")
@@ -188,9 +192,9 @@ fn check_json(ctx: &DocumentContext, event: Event) -> Result {
         _ => unreachable!(),
     };
     if ctx.document().contents()?.starts_with('{') {
-        ctx.set_diagnostics(&[Diagnostic::warning(0..1, message)])
+        ctx.diagnostics().set(&[Diagnostic::warning(0..1, message)])
     } else {
-        ctx.set_diagnostics(&[])
+        ctx.diagnostics().clear()
     }
 }
 
