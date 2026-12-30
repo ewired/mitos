@@ -186,8 +186,13 @@ async fn installed_plugin_picker_inspects_and_reloads_one_package() -> anyhow::R
         .with_startup_plugins(StartupPlugins::discover())
         .build()?;
     run_event_loop_until_idle(&mut app).await;
-    keys(&mut app, ":plugins<ret>").await?;
-    keys(&mut app, "lang").await?;
+    // Send the filter before the event loop can publish the scan result.
+    // In normal mode, "lang" would append "ng" to the document.
+    for event in key_events(":plugins<ret>lang")? {
+        app.handle_terminal_events(event).await;
+    }
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!view::current_ref!(app.editor).1.is_modified());
     assert!(screen(&app).contains("Hover (markdown)"));
     keys(&mut app, "<esc>:plugins<ret>").await?;
     keys(&mut app, "broken").await?;
@@ -923,11 +928,7 @@ async fn goto_keys(
     app: &mut term::application::TestApplication,
     input: &str,
 ) -> anyhow::Result<()> {
-    for key in ui_core::input::parse_macro(input)? {
-        #[cfg(not(windows))]
-        let event = termina::event::Event::Key(tui::backend::native::adapt(key));
-        #[cfg(windows)]
-        let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
+    for event in key_events(input)? {
         app.handle_terminal_events(event).await;
     }
     Ok(())

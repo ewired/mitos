@@ -1407,7 +1407,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "plugins",
         aliases: &[],
         doc: "Browse installed plugins, inspect commands and loading errors, or reload a plugin.",
-        action: CommandAction::Committed(super::plugins::browse),
+        action: CommandAction::CommittedWithCallback(super::plugins::browse),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {

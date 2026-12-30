@@ -7,13 +7,12 @@ use tui::{buffer::Buffer, text::Line};
 use view::{graphics::Rect, Editor};
 
 use crate::{
-    compositor::{Context, DrawContext, EventResult},
-    job::Callback,
+    compositor::{self, Context, DrawContext, EventResult},
     keymap::component::{action_hint, PickerAction},
     ui::{
         overlay::overlaid,
         picker::{scroll::PreviewScroll, PickerPreview, PreviewAction},
-        Picker, PickerColumn,
+        Pending, Picker, PickerColumn,
     },
 };
 
@@ -102,22 +101,40 @@ impl Entry {
     }
 }
 
-pub(in crate::commands) fn browse(cx: &mut Context, _: command_line::Args) -> anyhow::Result<()> {
+pub(in crate::commands) fn browse(
+    cx: &mut Context,
+    _: command_line::Args,
+) -> anyhow::Result<compositor::Callback> {
+    const ID: &str = "installed-plugins";
     let root = plugin_dir();
-    cx.jobs.callback(async move {
-        let entries = tokio::task::spawn_blocking(move || {
-            plugins::installed_names(&root).map(|ids| {
-                ids.into_iter()
-                    .map(|id| Entry::read(&root, id))
-                    .collect::<Vec<_>>()
+    let activity = cx.editor.start_activity("Loading plugins", None);
+    let pending = Pending::for_activity(
+        ID,
+        cx.editor.redraw().clone(),
+        activity,
+        move |cancel| async move {
+            tokio::task::spawn_blocking(move || {
+                plugins::installed_names(&root).map(|ids| {
+                    ids.into_iter()
+                        .take_while(|_| !cancel.is_canceled())
+                        .map(|id| Entry::read(&root, id))
+                        .collect::<Vec<_>>()
+                })
             })
-        })
-        .await??;
-        Ok(Callback::ui(move |compositor, cx| {
-            if entries.is_empty() {
-                cx.editor.set_status("No plugins installed");
-                return;
-            }
+            .await?
+        },
+        |compositor, cx, result| {
+            let entries = match result {
+                Ok(entries) if !entries.is_empty() => entries,
+                Ok(_) => {
+                    cx.editor.set_status("No plugins installed");
+                    return false;
+                }
+                Err(error) => {
+                    cx.editor.set_error(|| error.to_string());
+                    return false;
+                }
+            };
             let picker = Picker::new(
                 cx.editor.redraw().clone(),
                 [
@@ -144,9 +161,12 @@ pub(in crate::commands) fn browse(cx: &mut Context, _: command_line::Args) -> an
             .with_custom_preview(Details::default())
             .truncate_start(false);
             compositor.push(Box::new(overlaid(picker)));
-        }))
-    });
-    Ok(())
+            true
+        },
+    );
+    Ok(Box::new(move |compositor, _| {
+        compositor.replace_or_push(ID, pending);
+    }))
 }
 
 #[derive(Default)]
