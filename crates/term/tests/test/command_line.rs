@@ -1646,10 +1646,11 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
     };
     install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
     let mut app = AppBuilder::new()
+        .with_input_text("#[s|]#tart\n")
         .with_startup_plugins(StartupPlugins::discover())
         .build()?;
     run_event_loop_until_idle(&mut app).await;
-    std::fs::write(root.join("workspace/target.txt"), "one\ntwo\n")?;
+    std::fs::write(root.join("workspace/target.txt"), "one\ndestination\n")?;
     keys(&mut app, ":demo.choose tar<tab>").await?;
     keys(&mut app, "<ret>").await?;
     keys(&mut app, "Second").await?;
@@ -1658,17 +1659,36 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
         results.contains("Second choice") && !results.contains("First choice"),
         "{results}"
     );
-    keys(&mut app, "<ret>").await?;
-    // Picker acceptance resolves the file on a worker after the prompt closes.
-    wait_for_plugin_text(&mut app, "target.txt").await?;
+    // Begin a command before the worker finishes resolving the selected file.
+    for event in key_events("<ret>:e")? {
+        app.handle_terminal_events(event).await;
+    }
+    wait_for_plugin_text(&mut app, "destination").await?;
     let (view, doc) = view::current_ref!(app.editor);
     assert!(doc.path().unwrap().ends_with("target.txt"));
     assert_eq!(doc.selection(view.id).primary().from(), 4);
+    keys(&mut app, "cho picked<ret>").await?;
+    assert_eq!(
+        view::current_ref!(app.editor).1.text(),
+        "one\ndestination\n"
+    );
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "picked");
+
     keys(&mut app, ":demo.choose target.txt<ret>").await?;
     keys(&mut app, "First").await?;
     keys(&mut app, "<ret>").await?;
     wait_for_plugin_text(&mut app, "First picked").await?;
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "First picked");
+
+    // A failed jump must not replay edits into the previous file.
+    keys(&mut app, ":demo.choose missing.txt<ret>").await?;
+    keys(&mut app, "Second").await?;
+    for event in key_events("<ret>iwrong file")? {
+        app.handle_terminal_events(event).await;
+    }
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!view::current_ref!(app.editor).1.is_modified());
+    assert!(app.editor.get_status().unwrap().0.starts_with("Choose:"));
 
     keys(&mut app, ":demo.choose ../outside<ret>").await?;
     assert!(app
